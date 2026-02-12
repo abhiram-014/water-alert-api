@@ -7,19 +7,19 @@ const twilio = require("twilio");
 const app = express();
 app.use(express.json());
 
-// 🔐 Load Firebase service account
-const serviceAccount = require("./serviceAccountKey.json");
+// 🔐 Load Firebase service account from ENV
+const serviceAccount = JSON.parse(
+  process.env.FIREBASE_SERVICE_ACCOUNT
+);
 
 // 🔥 Initialize Firebase
 admin.initializeApp({
   credential: admin.credential.cert(serviceAccount),
-  databaseURL:
-    "https://smartwatersystem-74f77-default-rtdb.asia-southeast1.firebasedatabase.app",
+  databaseURL: process.env.FIREBASE_DATABASE_URL,
 });
 
 console.log("✅ Firebase initialized");
 
-// 📡 Get database reference
 const db = admin.database();
 
 // 📲 Initialize Twilio
@@ -28,7 +28,7 @@ const client = twilio(
   process.env.TWILIO_AUTH_TOKEN
 );
 
-// 📩 Send SMS function
+// 📩 Send SMS
 async function sendSMS(message) {
   try {
     const msg = await client.messages.create({
@@ -43,43 +43,31 @@ async function sendSMS(message) {
   }
 }
 
-// 🚨 Anti-spam flag
 let alertSent = false;
 
 console.log("🔥 Attaching Firebase listener...");
 
-// 🔁 Real-time Firebase listener
 db.ref("sensorData").on(
   "value",
   async (snapshot) => {
     const data = snapshot.val();
 
-    console.log("📊 Sensor Data Changed:", data);
-
-    if (!data) {
-      console.log("⚠️ No sensorData found");
-      return;
-    }
-
-    if (data.waterLevel === undefined) {
-      console.log("⚠️ waterLevel field not found in database");
-      return;
-    }
+    if (!data || data.waterLevel === undefined) return;
 
     const level = data.waterLevel;
 
-    console.log("💧 Current Water Level:", level);
+    console.log("💧 Water Level:", level);
 
-    // 🚨 Alert when water level > 85
     if (level > 85 && !alertSent) {
-      console.log("🚨 Water level above 85. Sending SMS...");
-      await sendSMS(`🚨 ALERT! Water level is ${level}. Above safe limit!`);
+      console.log("🚨 Sending alert...");
+      await sendSMS(
+        `🚨 ALERT! Water level is ${level}. Above safe limit!`
+      );
       alertSent = true;
     }
 
-    // Reset when safe
     if (level <= 85 && alertSent) {
-      console.log("✅ Water level back to safe range.");
+      console.log("✅ Water back to safe range.");
       alertSent = false;
     }
   },
@@ -88,14 +76,12 @@ db.ref("sensorData").on(
   }
 );
 
-console.log("🌐 Starting Express server...");
-
-// Test route
 app.get("/", (req, res) => {
   res.send("Backend + Firebase + Twilio connected!");
 });
 
-// Start server
-app.listen(5000, () => {
-  console.log("🚀 Server running on port 5000");
+const PORT = process.env.PORT || 5000;
+
+app.listen(PORT, () => {
+  console.log(`🚀 Server running on port ${PORT}`);
 });
